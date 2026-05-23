@@ -20,25 +20,28 @@ fi
 
 if [ -n "${DEVIN_API_KEY:-}" ]; then
   echo "Requesting Devin to assign itself to the issue via Devin API..."
+  # Build request body in a temp file to avoid heredoc mismatches
+  tmpfile=$(mktemp)
+  cat >"$tmpfile" <<JSON
+{
+  "system": "linear",
+  "issue_id": "${ISSUE_ID}",
+  "assignee": "devin-bot",
+  "note": "Please start triage."
+}
+JSON
+
+  # Prepare headers (include org header when set)
+  curl_cmd=(curl -sS -X POST "$DEVIN_BASE_URL/${ORG_PREFIX:+$ORG_PREFIX/}tasks/assign" \
+    -H "Authorization: Bearer $DEVIN_API_KEY" \
+    -H "Content-Type: application/json")
   if [ -n "${DEVIN_ORG_ID:-}" ]; then
-    curl -sS -X POST "$DEVIN_BASE_URL/${ORG_PREFIX:+$ORG_PREFIX/}tasks/assign" \
-      -H "Authorization: Bearer $DEVIN_API_KEY" \
-      -H "Content-Type: application/json" \
-      -H "X-DEVIN-ORG: $DEVIN_ORG_ID" \
-      -d @- <<JSON
-  else
-    curl -sS -X POST "$DEVIN_BASE_URL/${ORG_PREFIX:+$ORG_PREFIX/}tasks/assign" \
-      -H "Authorization: Bearer $DEVIN_API_KEY" \
-      -H "Content-Type: application/json" \
-      -d @- <<JSON
+    curl_cmd+=( -H "X-DEVIN-ORG: $DEVIN_ORG_ID" )
   fi
-  {
-    "system": "linear",
-    "issue_id": "${ISSUE_ID}",
-    "assignee": "devin-bot",
-    "note": "Please start triage."
-  }
-  JSON
+  curl_cmd+=( -d @"$tmpfile" )
+
+  "${curl_cmd[@]}"
+  rm -f "$tmpfile"
 else
   echo "DEVIN_API_KEY not set; skipping Devin assign call."
 fi
@@ -49,12 +52,15 @@ if [ -n "${LINEAR_API_KEY:-}" ]; then
     echo "Please set DEVIN_LINEAR_USER_ID to the Linear user id representing Devin."
     exit 1
   fi
+  # Linear API keys are sent as the raw Authorization header value.
+  # Normalize values so both "lin_api_..." and "Bearer lin_api_..." work.
+  LINEAR_AUTH_HEADER="${LINEAR_API_KEY#Bearer }"
   curl -sS -X POST "https://api.linear.app/graphql" \
-    -H "Authorization: Bearer $LINEAR_API_KEY" \
+    -H "Authorization: $LINEAR_AUTH_HEADER" \
     -H "Content-Type: application/json" \
     -d @- <<JSON | jq '.'
 {
-  "query": "mutation IssueUpdate($id:ID!, $assigneeId:ID!){ issueUpdate(id:$id, input:{assigneeId:$assigneeId}){ success } }",
+  "query": "mutation IssueUpdate(\$id:String!, \$assigneeId:String){ issueUpdate(id:\$id, input:{assigneeId:\$assigneeId}){ success } }",
   "variables": {"id": "${ISSUE_ID}", "assigneeId": "${DEVIN_LINEAR_USER_ID}"}
 }
 JSON
