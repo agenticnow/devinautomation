@@ -1,6 +1,6 @@
 # Devin CLI scripts — README
 
-This folder contains small bash scripts that call a Devin HTTP API for common workflows (setup, sessions, PR reviews, Linear assignment, and session status).
+This folder contains small bash scripts that call a Devin HTTP API for common workflows (setup, sessions, scheduled sessions, PR reviews, Linear assignment, and session status).
 
 Prerequisites
 - `curl` (with HTTP/2 & streaming support)
@@ -62,10 +62,40 @@ Scripts
     REPO=owner/repo PR_NUMBER=42 ./scripts/pr_review.sh
     ```
 
+- `create_schedule.sh`
+  - Purpose: create a scheduled Devin session via the v3 schedules API.
+  - Required: `DEVIN_API_KEY`, `DEVIN_ORG_ID`, `SCHEDULE_NAME`, `PROMPT`
+  - Optional: `DEVIN_BASE_URL`, `SCHEDULE_TYPE` (`recurring` or `one_time`), `FREQUENCY`, `SCHEDULED_AT`, `AGENT`, `NOTIFY_ON`, `INTERVAL_COUNT`, `BYPASS_APPROVAL`, `PLAYBOOK_ID`, `CREATE_AS_USER_ID`, `SLACK_CHANNEL_ID`, `SLACK_TEAM_ID`, `TARGET_DEVIN_ID`, `TAGS_JSON`
+  - Notes:
+    - Recurring schedules require `FREQUENCY` with a cron expression such as `0 9 * * 1-5`.
+    - One-time schedules require `SCHEDULED_AT` with a future ISO 8601 timestamp such as `2026-03-01T09:00:00Z`.
+    - The backing API requires `ManageOrgSchedules` permission for the organization.
+  - Example (recurring):
+    ```bash
+    DEVIN_ORG_ID=org_123 \
+    DEVIN_API_KEY=cog_... \
+    SCHEDULE_NAME="Weekday triage" \
+    PROMPT="Review open bugs and summarize anything urgent." \
+    FREQUENCY="0 9 * * 1-5" \
+    TAGS_JSON='["scheduled","triage"]' \
+    ./scripts/create_schedule.sh
+    ```
+  - Example (one-time):
+    ```bash
+    DEVIN_ORG_ID=org_123 \
+    DEVIN_API_KEY=cog_... \
+    SCHEDULE_NAME="Quarterly dependency audit" \
+    PROMPT="Audit dependencies and open follow-up tasks for anything risky." \
+    SCHEDULE_TYPE=one_time \
+    SCHEDULED_AT="2026-09-01T15:00:00Z" \
+    ./scripts/create_schedule.sh
+    ```
+
 - `assign_linear.sh`
   - Purpose: request Devin to assign a Linear issue to itself, or assign directly via Linear GraphQL.
   - Required: `ISSUE_ID` (Linear issue id)
   - Optional: `DEVIN_API_KEY` (to call Devin), `LINEAR_API_KEY` and `DEVIN_LINEAR_USER_ID` (to call Linear directly)
+  - Note: when calling Linear directly, send the raw Linear API key in `LINEAR_API_KEY` (no `Bearer ` prefix). The script also strips a leading `Bearer ` automatically if present.
   - Example (via Devin):
     ```bash
     ISSUE_ID=abc123 DEVIN_API_KEY=sk_... DEVIN_BASE_URL=https://devin.example.com ./scripts/assign_linear.sh
